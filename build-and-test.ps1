@@ -8,9 +8,6 @@ function Invoke-Dotnet {
 }
 Invoke-Dotnet @('build', (Join-Path $root 'FreeAppLock.csproj'), '-c', 'Release', '--nologo')
 Invoke-Dotnet @('run', '--project', (Join-Path $root 'Tests\FreeAppLock.CoreTests.csproj'), '-c', 'Release')
-& node --test (Join-Path $root 'Tests\extension.test.mjs')
-if ($LASTEXITCODE -ne 0) { throw 'Extension regressions failed.' }
-Invoke-Dotnet @('build', (Join-Path $root 'NativeHost\FreeAppLock.NativeHost.csproj'), '-c', 'Release', '--nologo')
 Invoke-Dotnet @('build', (Join-Path $root 'Tests\WindowTarget\WindowTarget.csproj'), '-c', 'Release', '--nologo')
 $settings = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'FreeAppLock\settings.json'
 $before = if (Test-Path -LiteralPath $settings) { (Get-FileHash -LiteralPath $settings).Hash } else { 'absent' }

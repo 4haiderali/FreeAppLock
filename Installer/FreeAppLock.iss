@@ -21,7 +21,7 @@
 #endif
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 #ifndef UpgradeVersion
   #define UpgradeVersion GetVersionNumbersString(PublishDir + "\FreeAppLock.exe")
@@ -71,16 +71,25 @@ SetupIconFile=..\Assets\AppLock.ico
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "startup"; Description: "Start FreeAppLock at Windows login (all users, quietly in the tray)"; GroupDescription: "Startup:"
 
+[InstallDelete]
+Type: files; Name: "{app}\BrowserExtension\agent.mjs"
+Type: files; Name: "{app}\BrowserExtension\background.js"
+Type: files; Name: "{app}\BrowserExtension\icon.png"
+Type: files; Name: "{app}\BrowserExtension\manifest.json"
+Type: files; Name: "{app}\BrowserExtension\popup.css"
+Type: files; Name: "{app}\BrowserExtension\popup.html"
+Type: files; Name: "{app}\BrowserExtension\popup.js"
+Type: files; Name: "{app}\FreeAppLock.NativeHost.exe"
+Type: files; Name: "{app}\com.freeapplock.profiles.json"
+Type: files; Name: "{app}\BROWSER-PROFILES.md"
+Type: dirifempty; Name: "{app}\BrowserExtension"
+
 [Files]
 Source: "{#PublishDir}\FreeAppLock.exe"; DestDir: "{app}"; Flags: replacesameversion
 Source: "{#PublishDir}\README.md"; DestDir: "{app}"; Flags: replacesameversion
 Source: "{#PublishDir}\SECURITY.md"; DestDir: "{app}"; Flags: replacesameversion
-Source: "{#PublishDir}\RELEASE-NOTES-v1.1.0.md"; DestDir: "{app}"; Flags: replacesameversion
+Source: "{#PublishDir}\RELEASE-NOTES-v1.1.1.md"; DestDir: "{app}"; Flags: replacesameversion
 
-Source: "{#PublishDir}\FreeAppLock.NativeHost.exe"; DestDir: "{app}"; Flags: replacesameversion
-Source: "{#PublishDir}\com.freeapplock.profiles.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PublishDir}\BrowserExtension\*"; DestDir: "{app}\BrowserExtension"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PublishDir}\BROWSER-PROFILES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{#MenuDir}\FreeAppLock"; Filename: "{app}\FreeAppLock.exe"; WorkingDir: "{app}"; IconFilename: "{app}\FreeAppLock.exe"; IconIndex: 0
@@ -96,9 +105,9 @@ Root: {#StartupRoot}; Subkey: "{#StartupKey}"; ValueType: string; ValueName: "Fr
 Root: {#StartupRoot}; Subkey: "{#StartupKey}"; ValueName: "FreeAppLock"; Flags: deletevalue; Check: not WizardIsTaskSelected('startup')
 
 #ifndef TestRoot
-Root: HKLM; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.freeapplock.profiles"; ValueType: string; ValueData: "{app}\com.freeapplock.profiles.json"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.freeapplock.profiles"; ValueType: string; ValueData: "{app}\com.freeapplock.profiles.json"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.freeapplock.profiles"; ValueType: string; ValueData: "{app}\com.freeapplock.profiles.json"; Flags: uninsdeletekey
+Root: HKLM; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.freeapplock.profiles"; Flags: deletekey
+Root: HKLM; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.freeapplock.profiles"; Flags: deletekey
+Root: HKLM; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.freeapplock.profiles"; Flags: deletekey
 [Run]
 Filename: "{app}\FreeAppLock.exe"; Description: "Launch FreeAppLock now"; Flags: nowait postinstall skipifsilent runasoriginaluser
 #endif

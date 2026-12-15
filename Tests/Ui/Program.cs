@@ -93,7 +93,6 @@ class Program
             background = Process.Start(new ProcessStartInfo(args[0], "--background") { UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardInput=true })!;
             Assert(background.StandardOutput.ReadLine()=="READY", "Background fixture failed to start");
             main = new MainWindow();
-            typeof(MainWindow).GetProperty("EnableProfileBridge",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(main,false);
             var config = new LockSettings(); SettingsStore.SetPassword(config, "test-admin-password"); SettingsStore.SetAppPassword(config, "test-app-password");
             // Replace in-memory settings before Loaded; no test writes use the real settings path.
             typeof(MainWindow).GetProperty("Config")!.SetValue(main, config);
@@ -103,10 +102,10 @@ class Program
             Check("Shortcut activation restores the main window", () => { Call(main, "ShowFromTray"); Pump(100); Assert(main.IsVisible && main.WindowState == WindowState.Normal, "Main window did not restore"); });
             typeof(FreeAppLock.App).GetProperty("StartInTray", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, false);
             Check("Public version is shown beside the app name", () => {
-                Assert(FreeAppLock.App.DisplayVersion=="1.1.0","Wrong public version");
-                Assert(main.Title.Contains("FreeAppLock v1.1.0"),"Title bar has no version");
-                Assert(((System.Windows.Controls.TextBlock)main.FindName("AppHeading")).Text=="FreeAppLock v1.1.0","App header has no version");
-                Assert(Field<System.Windows.Forms.NotifyIcon>(main,"tray").Text=="FreeAppLock v1.1.0","Tray tooltip has no version");
+                Assert(FreeAppLock.App.DisplayVersion=="1.1.1","Wrong public version");
+                Assert(main.Title.Contains("FreeAppLock v1.1.1"),"Title bar has no version");
+                Assert(((System.Windows.Controls.TextBlock)main.FindName("AppHeading")).Text=="FreeAppLock v1.1.1","App header has no version");
+                Assert(Field<System.Windows.Forms.NotifyIcon>(main,"tray").Text=="FreeAppLock v1.1.1","Tray tooltip has no version");
             });
             Check("App, password and settings windows share the brand icon", () => {
                 Assert(main.Icon?.ToString().Contains("Assets/AppLock.ico") == true, "Main window icon missing");
@@ -132,13 +131,11 @@ class Program
                 Call(main,"RefreshApps",false);
                 Assert(list.SelectedItem is AppEntry selected && selected.Name.Equals(child.ProcessName,StringComparison.OrdinalIgnoreCase), "Selection lost when process IDs changed");
             });
-            Check("Saved protections include closed apps and disconnected profiles", () => {
+            Check("Saved protections include closed apps", () => {
                 config.LockedNames.Add("example-editor");config.AppRules["example-editor"]=new LockRule {AwaySeconds=300,MaximumUnlockedSeconds=1800,LockOnMinimize=false};
-                string profile=Guid.NewGuid().ToString();config.BrowserProfiles[profile]=new BrowserProfileRule {Name="Work",Browser="brave"};
                 Call(main,"RefreshRuleViews");
                 var list=(System.Windows.Controls.ListView)main.FindName("ProtectedApps");var rows=(List<SavedRuleEntry>)list.ItemsSource;
                 Assert(rows.Any(r=>r.Id=="example-editor"&&r.State.StartsWith("Not running")),"Closed app rule missing");
-                Assert(rows.Any(r=>r.Id==profile&&r.State=="Extension offline"),"Disconnected profile claimed protection");
                 list.SelectedItem=rows.First(r=>r.Id=="example-editor");Call(main,"RefreshRuleViews");
                 Assert(list.SelectedItem is SavedRuleEntry selected&&selected.Id=="example-editor","Saved-rule selection did not survive refresh");
                 if(args.Length>2 && !args[2].StartsWith("--"))
@@ -148,7 +145,7 @@ class Program
                     var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));Directory.CreateDirectory(args[2]);using(var file=File.Create(Path.Combine(args[2],"locked-apps.png")))encoder.Save(file);
                     tabs.SelectedIndex=0;
                 }
-                config.LockedNames.Remove("example-editor");config.AppRules.Remove("example-editor");config.BrowserProfiles.Remove(profile);Call(main,"RefreshRuleViews");
+                config.LockedNames.Remove("example-editor");config.AppRules.Remove("example-editor");Call(main,"RefreshRuleViews");
             });
             Check("Rule editor accepts independent timers and rejects zero session limit", () => {
                 var dialog=new RuleEditorWindow("Example editor",new LockRule());var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(100)};
@@ -157,7 +154,7 @@ class Program
                     ((System.Windows.Controls.CheckBox)dialog.FindName("MaximumEnabled")).IsChecked=true;
                     ((System.Windows.Controls.CheckBox)dialog.FindName("MinimizeLocks")).IsChecked=false;
                     var minutes=(System.Windows.Controls.TextBox)dialog.FindName("MaximumMinutes");minutes.Text="0";Call(dialog,"Save_Click",dialog,new RoutedEventArgs());Assert(dialog.IsVisible,"Zero session limit accepted");
-                    minutes.Text="0.5";Call(dialog,"Save_Click",dialog,new RoutedEventArgs());
+                    minutes.Text="0,5";Call(dialog,"Save_Click",dialog,new RoutedEventArgs());
                 };
                 timer.Start();Assert(dialog.ShowDialog()==true,"Rule edit cancelled");Assert(dialog.Result.AwaySeconds==null&&dialog.Result.MaximumUnlockedSeconds==30&&!dialog.Result.LockOnMinimize,"Rule fields did not save independently");
             });
@@ -170,6 +167,8 @@ class Program
                 Assert((IntPtr)boundary.Invoke(null,new object[]{handles[1],"brave"})! == handles[0], "Owned browser dialog uses a separate boundary (result="+boundary.Invoke(null,new object[]{handles[1],"brave"})+", expected="+handles[0]+", dialog="+handles[1]+")");
                 Assert((IntPtr)boundary.Invoke(null,new object[]{handles[2],"brave"})! == handles[2], "Independent browser window merged into another window");
                 Field<HashSet<IntPtr>>(main,"approved").Add(handles[0]);
+                Assert((bool)Call(main,"IsWindowApproved",handles[1],"WhatsApp")!,"Owned WhatsApp popup lost approval");
+                Assert(!(bool)Call(main,"IsWindowApproved",handles[2],"WhatsApp")!,"Sibling inherited approval");
                 Assert((bool)Call(main,"IsWindowApproved",handles[1],"brave")!,"Browser child did not share approval");
                 Assert(!(bool)Call(main,"IsWindowApproved",handles[2],"brave")!,"Separate browser window inherited approval");
                 Field<HashSet<IntPtr>>(main,"approved").Remove(handles[0]);
@@ -252,6 +251,17 @@ class Program
                 var watch = Stopwatch.StartNew(); Call(main, "Restore", handles[0]);
                 Assert(watch.ElapsedMilliseconds < 1000, "Restore blocked on target");
                 Call(main, "Scan"); Pump(100); Assert(watch.ElapsedMilliseconds < 1500, "Dispatcher stalled");
+            });
+            Check("Open context menu is never a separate lock target", () => {
+                var menu=new System.Windows.Controls.ContextMenu { PlacementTarget=main };
+                menu.Items.Add(new System.Windows.Controls.MenuItem { Header="Copy picture" });
+                menu.IsOpen=true;
+                try {
+                    Pump(150);
+                    var source=(System.Windows.Interop.HwndSource)PresentationSource.FromVisual(menu);
+                    var found=(Dictionary<IntPtr,int>)typeof(MainWindow).GetMethod("EnumerateTopLevelWindows",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,null)!;
+                    Assert(menu.IsOpen && source.Handle!=IntPtr.Zero && !found.ContainsKey(source.Handle),"Context menu treated as an application");
+                } finally { menu.IsOpen=false; }
             });
             Console.WriteLine($"{passed} Windows integration groups passed. No real settings were changed.");
             return 0;

@@ -10,7 +10,6 @@ public sealed class LockSettings
     public string Hash { get; set; } = "";
     public HashSet<string> LockedNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string,LockRule> AppRules { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-    public Dictionary<string,BrowserProfileRule> BrowserProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public LockRule RuleFor(string name) => AppRules.TryGetValue(name,out var rule) ? rule : new LockRule { AwaySeconds=AutoLockDelaySeconds };
     public bool Monitoring { get; set; } = true;
     public string AppSalt { get; set; } = "";
@@ -34,10 +33,23 @@ public static class SettingsStore
         if (!File.Exists(path)) return new LockSettings();
         try
         {
-            var item = JsonSerializer.Deserialize<LockSettings>(File.ReadAllText(path))
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var item = document.RootElement.Deserialize<LockSettings>()
                 ?? throw new InvalidDataException("Settings must contain an object.");
             Validate(item);
             Normalize(item);
+            // Version 1.1.1 could protect just one profile. Keep its browser protected.
+            if (document.RootElement.TryGetProperty("BrowserProfiles", out var legacy))
+            {
+                foreach (var entry in legacy.EnumerateObject())
+                {
+                    var browser = entry.Value.GetProperty("Browser").GetString()?.ToLowerInvariant();
+                    if (browser is not ("brave" or "chrome" or "msedge"))
+                        throw new InvalidDataException("Unknown legacy browser.");
+                    if (item.LockedNames.Add(browser))
+                        item.AppRules[browser] = new LockRule();
+                }
+            }
             return item;
         }
         catch (Exception ex)
@@ -49,7 +61,6 @@ public static class SettingsStore
     {
         item.LockedNames = new HashSet<string>(item.LockedNames,StringComparer.OrdinalIgnoreCase);
         item.AppRules = new Dictionary<string,LockRule>(item.AppRules,StringComparer.OrdinalIgnoreCase);
-        item.BrowserProfiles = new Dictionary<string,BrowserProfileRule>(item.BrowserProfiles,StringComparer.OrdinalIgnoreCase);
     }
     internal static void Validate(LockSettings item)
     {
@@ -57,17 +68,11 @@ public static class SettingsStore
             throw new InvalidDataException("Invalid application rules.");
         if (item.AutoLockDelaySeconds is < 0 or > 86400 || item.AdminFailedAttempts is < 0 or > 4 || item.AdminCooldownLevel is < 0 or > 5)
             throw new InvalidDataException("Invalid settings range.");
-        if (item.AppRules==null || item.BrowserProfiles==null || item.BrowserProfiles.Count>100) throw new InvalidDataException("Invalid protection rules.");
+        if (item.AppRules==null) throw new InvalidDataException("Invalid protection rules.");
         foreach(var pair in item.AppRules)
         {
             if(string.IsNullOrWhiteSpace(pair.Key) || pair.Value==null) throw new InvalidDataException("Invalid application rule.");
             pair.Value.Validate();
-        }
-        foreach(var pair in item.BrowserProfiles)
-        {
-            if(!Guid.TryParse(pair.Key,out _) || pair.Value==null || string.IsNullOrWhiteSpace(pair.Value.Name) || pair.Value.Name.Length>80 || pair.Value.Timing==null || !ProfileRequest.IsBrowser(pair.Value.Browser))
-                throw new InvalidDataException("Invalid browser profile rule.");
-            pair.Value.Timing.Validate();
         }
         ValidateHash(item.Salt, item.Hash);
         ValidateHash(item.AppSalt, item.AppHash);

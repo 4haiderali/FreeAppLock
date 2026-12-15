@@ -124,7 +124,6 @@ public partial class MainWindow : Window
                 System.Windows.MessageBox.Show("Window lifetime monitoring could not start. FreeAppLock will close rather than retain unsafe window approvals.", "Monitoring unavailable");
                 quitting = true; Close(); return;
             }
-            StartProfileBridge();
             scan.Start(); refresh.Start(); MonitorChanged(); RefreshApps();
             if (App.StartInTray) Hide();
         };
@@ -368,7 +367,7 @@ public partial class MainWindow : Window
             if (!NativeMethods.IsWindowVisible(hwnd) && !NativeMethods.IsIconic(hwnd)) return true;
             // Include owned dialogs/popups and report any surfaces that remain visible.
             NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
-            if (pid != 0) found[hwnd] = unchecked((int)pid);
+            if (pid != 0 && !NativeMethods.IsMenuSurface(hwnd)) found[hwnd] = unchecked((int)pid);
             return true;
         }, IntPtr.Zero);
         return found;
@@ -377,7 +376,7 @@ public partial class MainWindow : Window
 
     static IntPtr AuthorizationWindow(IntPtr hwnd, string processName)
     {
-        if (!BrowserPolicy.PreservesTabs(processName)) return hwnd;
+        if (hwnd==IntPtr.Zero) return hwnd;
         var root = hwnd;
         NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
         // Follow explicit GW_OWNER links; some overlapped dialogs are owned without
@@ -418,7 +417,6 @@ public partial class MainWindow : Window
     void Scan()
     {
         DrainDestroyedWindows();
-        TryPromptProfiles();
         if (scanning || !Config.Monitoring || Config.LockedNames.Count == 0) return;
         scanning=true;
         try
@@ -456,7 +454,7 @@ public partial class MainWindow : Window
                     var ownerWindow = AuthorizationWindow(hwnd,name);
                     if (ownerWindow != hwnd)
                     {
-                        // Owned browser dialogs share their browser window approval.
+                        // Owned dialogs follow their own application window.
                         if (!approved.Contains(ownerWindow))
                         {
                             if (!NativeMethods.IsIconic(hwnd) && NativeMethods.IsWindowVisible(hwnd)) Minimize(hwnd);
@@ -511,7 +509,7 @@ public partial class MainWindow : Window
     {
         DrainDestroyedWindows();
         hwnd = AuthorizationWindow(hwnd,name);
-        if(prompting || System.Windows.Application.Current.Windows.OfType<PasswordWindow>().Any(w=>w.IsVisible) || !Config.Monitoring || !Config.LockedNames.Contains(name) || !NativeMethods.IsWindow(hwnd)) return;
+        if(approved.Contains(hwnd) || prompting || System.Windows.Application.Current.Windows.OfType<PasswordWindow>().Any(w=>w.IsVisible) || !Config.Monitoring || !Config.LockedNames.Contains(name) || !NativeMethods.IsWindow(hwnd)) return;
         if (appBlockedUntil.TryGetValue(hwnd, out var until))
         {
             if (DateTime.UtcNow < until)
@@ -556,8 +554,7 @@ public partial class MainWindow : Window
                 attempts.Remove(hwnd); appBlockedUntil.Remove(hwnd); approved.Add(hwnd); leases[hwnd]=new UnlockLease(Environment.TickCount64); awayAt.Remove(hwnd);
                 grace[hwnd]=DateTime.UtcNow.AddSeconds(2);
                 Restore(hwnd);
-                if (BrowserPolicy.PreservesTabs(name))
-                    foreach (var owned in minimizedByUs.ToArray().Where(h => h != hwnd && AuthorizationWindow(h,name)==hwnd))
+                foreach (var owned in minimizedByUs.ToArray().Where(h => h != hwnd && AuthorizationWindow(h,name)==hwnd))
                         RestoreIfMinimizedByUs(owned);
                 Notice.Text=name+" window unlocked";
             }
@@ -606,7 +603,7 @@ public partial class MainWindow : Window
                 pendingRestores.Add(hwnd);
                 NativeMethods.SetForegroundWindow(hwnd);
             }
-            else approved.Remove(hwnd); leases.Remove(hwnd);
+            else { approved.Remove(hwnd); leases.Remove(hwnd); }
         }
         minimizedByUs.Remove(hwnd);
     }
@@ -733,7 +730,7 @@ public partial class MainWindow : Window
     {
         if (quitting || sessionEndingPending)
         {
-            scan.Stop(); refresh.Stop(); profileServer?.Dispose();
+            scan.Stop(); refresh.Stop();
             if (windowEventHook != IntPtr.Zero) { NativeMethods.UnhookWinEvent(windowEventHook); windowEventHook = IntPtr.Zero; }
             tray.Visible = false; tray.Dispose(); appIcon.Dispose();
             return;

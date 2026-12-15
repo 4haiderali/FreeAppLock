@@ -4,6 +4,20 @@ namespace FreeAppLock;
 
 internal static class NativeMethods
 {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll", EntryPoint="GetWindowLongW")]
+    static extern int WindowStyle(IntPtr hwnd, int index);
+    internal static bool IsMenuSurface(IntPtr hwnd)
+    {
+        var name=new System.Text.StringBuilder(128);
+        GetClassName(hwnd,name,name.Capacity);
+        if (name.ToString() is "#32768" or "tooltips_class32" or "Xaml_WindowedPopupClass" or "Microsoft.UI.Content.PopupWindowSiteBridge") return true;
+        // Non-activating popup surfaces cannot receive normal application focus.
+        return (WindowStyle(hwnd,-16) & 0x80000000u)!=0 &&
+               (WindowStyle(hwnd,-20) & 0x08000000)!=0 &&
+               (WindowStyle(hwnd,-16) & 0x00C00000)==0;
+    }
     public const int SW_HIDE = 0;
     public const int SW_SHOW = 5;
     public const int SW_RESTORE = 9;

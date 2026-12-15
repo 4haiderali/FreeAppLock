@@ -13,12 +13,6 @@ public sealed class LockRule
             throw new System.IO.InvalidDataException("Rule durations must be between zero and 24 hours (session limit must be positive).");
     }
 }
-public sealed class BrowserProfileRule
-{
-    public string Name { get; set; } = "Browser profile";
-    public string Browser { get; set; } = "brave";
-    public LockRule Timing { get; set; } = new();
-}
 internal sealed class UnlockLease
 {
     internal long GrantedAt { get; }
